@@ -16,8 +16,13 @@ html,body{height:100%;overflow:hidden;background:#070b14;font-family:-apple-syst
 #hp{display:flex;gap:6px;margin-top:6px}
 #hp i{width:22px;height:8px;border-radius:4px;background:#ff3d6e;box-shadow:0 0 10px #ff3d6e}
 #hp i.off{background:#2a3242;box-shadow:none}
-#speed{right:20px;bottom:calc(env(safe-area-inset-bottom) + 26px);font-size:46px;font-weight:900;font-variant-numeric:tabular-nums}
+#speed{right:20px;bottom:calc(env(safe-area-inset-bottom) + 128px);font-size:46px;font-weight:900;font-variant-numeric:tabular-nums}
 #speed small{font-size:18px;font-weight:700;margin-left:4px}
+#pedals{position:fixed;z-index:6;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 16px);display:none;justify-content:space-between;padding:0 16px;pointer-events:none}
+.pd{pointer-events:auto;touch-action:none;width:96px;height:96px;border-radius:50%;border:2px solid #fff5;background:#0008;color:#fff;font:inherit;font-weight:900;font-size:17px;line-height:1.2}
+.pd small{display:block;font-size:11px;font-weight:700;color:#bcd}
+#gas.on{border-color:#5ff3ff;background:#2ee6ff44;box-shadow:0 0 20px #2ee6ff}
+#brk.on{border-color:#ff3d6e;background:#ff3d6e44;box-shadow:0 0 20px #ff3d6e}
 #pause{position:fixed;z-index:6;top:calc(env(safe-area-inset-top) + 12px);right:14px;pointer-events:auto;background:#0008;border:1px solid #fff3;color:#fff;font:inherit;font-weight:800;font-size:14px;padding:8px 12px;border-radius:12px;display:none}
 .pop{position:fixed;z-index:6;left:50%;top:38%;transform:translate(-50%,-50%);font-size:26px;font-weight:900;color:#5ff3ff;text-shadow:0 0 14px #2ee6ff,0 2px 6px #000;pointer-events:none;white-space:nowrap}
 #flash{position:fixed;inset:0;z-index:4;pointer-events:none;background:radial-gradient(ellipse at center,rgba(255,0,40,0) 40%,rgba(255,0,40,.6) 100%);opacity:0}
@@ -48,10 +53,11 @@ button.b.g{background:#ffffff1a;border:1px solid #ffffff33;box-shadow:none;font-
 </div>
 <div id="speed" class="hud">0<small>km/h</small></div>
 <button id="pause">멈춤</button>
+<div id="pedals"><button class="pd" id="brk">브레이크<small>느리게</small></button><button class="pd" id="gas">가속<small>빠르게</small></button></div>
 
 <div id="start" class="screen on">
   <h1>비 오는 밤<br><span>질주</span></h1>
-  <p class="sub">앞차를 피해 최대한 멀리 달리세요.<br>아슬아슬하게 스쳐 지나가면 보너스 점수.<br>세 번 부딪히면 끝.</p>
+  <p class="sub">앞차를 피해 달리세요. 가속, 브레이크로 속도 조절.<br>빠를수록 점수가 더 빨리 올라요.<br>아슬아슬하게 스쳐 지나가면 보너스 점수.<br>세 번 부딪히면 끝.</p>
   <button class="b g" id="bCtl">조종: 화면 누르고 좌우로</button>
   <button class="b" id="bStart">출발</button>
   <p class="sub" id="best"></p>
@@ -87,23 +93,29 @@ const $ = id => document.getElementById(id);
 const rnd = (a,b) => a + Math.random()*(b-a);
 const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
 const ROAD = 7, LANES = [-5.25,-1.75,1.75,5.25], LEN = 264;
-const V0 = 38, VMAX = 78, ACC = 0.55;
+const V0 = 38, VMAX = 86, VMIN = 17, ACC = 13, BRK = 26;
 const BEST_KEY = 'nightrace-best';
 const S = { state:'attract', v:30, px:0, pz:0, tx:0, roll:0, dist:0, bonus:0, hp:3, inv:0, shake:0, t:0, combo:0, comboT:0, ctl:'touch', tilt:0, best:+localStorage.getItem(BEST_KEY)||0 };
 
 // ================= 소리 =================
 let ac=null, master, o1, o2, engLP, engG, rainG;
+let keepAlive = null;
+function silentWav(){ const n = 4410, b = new ArrayBuffer(44 + n*2), v = new DataView(b); const w = (o,s) => { for(let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
+  w(0,'RIFF'); v.setUint32(4, 36+n*2, true); w(8,'WAVE'); w(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true); v.setUint32(24,44100,true); v.setUint32(28,88200,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,'data'); v.setUint32(40,n*2,true);
+  return URL.createObjectURL(new Blob([b], {type:'audio/wav'})); }
 function audioStart(){
-  if(ac){ if(ac.state==='suspended') ac.resume(); return; }
-  ac = new (window.AudioContext||window.webkitAudioContext)();
-  const comp = ac.createDynamicsCompressor(); master = ac.createGain(); master.gain.value = 0.85; master.connect(comp).connect(ac.destination);
-  o1 = ac.createOscillator(); o1.type='sawtooth'; o2 = ac.createOscillator(); o2.type='square';
+  try{ if(navigator.audioSession) navigator.audioSession.type = 'playback'; }catch(e){}
+  try{ if(!keepAlive){ keepAlive = new Audio(silentWav()); keepAlive.loop = true; keepAlive.setAttribute('playsinline',''); } keepAlive.play().catch(()=>{}); }catch(e){}
+  if(ac){ if(ac.state !== 'running') ac.resume(); return; }
+  ac = new (window.AudioContext||window.webkitAudioContext)(); ac.resume();
+  const comp = ac.createDynamicsCompressor(); master = ac.createGain(); master.gain.value = 1.0; master.connect(comp).connect(ac.destination);
+  o1 = ac.createOscillator(); o1.type='sawtooth'; o2 = ac.createOscillator(); o2.type='sawtooth'; o2.detune.value = 9;
   engLP = ac.createBiquadFilter(); engLP.type='lowpass'; engLP.Q.value = 3; engG = ac.createGain(); engG.gain.value = 0;
   const g2 = ac.createGain(); g2.gain.value = 0.5; o1.connect(engLP); o2.connect(g2).connect(engLP); engLP.connect(engG).connect(master); o1.start(); o2.start();
   const len = ac.sampleRate*2, nb = ac.createBuffer(1,len,ac.sampleRate), d = nb.getChannelData(0); for(let i=0;i<len;i++) d[i] = Math.random()*2-1;
   const src = ac.createBufferSource(); src.buffer = nb; src.loop = true;
   const bp = ac.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.4;
-  rainG = ac.createGain(); rainG.gain.value = 0.09; src.connect(bp).connect(rainG).connect(master);
+  rainG = ac.createGain(); rainG.gain.value = 0.16; src.connect(bp).connect(rainG).connect(master);
   const lp = ac.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value = 350; const rg2 = ac.createGain(); rg2.gain.value = 0.06; src.connect(lp).connect(rg2).connect(master);
   src.start(); window.__nb = nb;
 }
@@ -119,15 +131,16 @@ function tone(f0,f1,dur,vol,type='sine'){
   g.gain.setValueAtTime(vol,t0); g.gain.exponentialRampToValueAtTime(0.0001,t0+dur); o.connect(g).connect(master); o.start(t0); o.stop(t0+dur+0.05);
 }
 const sfx = {
-  crash(){ noiseHit(0.7,'lowpass',2400,200,1.0); noiseHit(0.25,'highpass',3000,null,0.5); tone(110,30,0.5,0.9); for(let i=0;i<4;i++) setTimeout(()=>tone(rnd(1800,3200),null,0.12,0.06,'triangle'), 80+i*60); },
+  crash(){ noiseHit(0.7,'lowpass',2400,200,1.0); noiseHit(0.25,'highpass',3000,null,0.5); tone(220,60,0.5,0.7); for(let i=0;i<4;i++) setTimeout(()=>tone(rnd(1800,3200),null,0.12,0.06,'triangle'), 80+i*60); },
   whoosh(){ noiseHit(0.4,'bandpass',500,3200,0.5); },
   bonus(n){ tone(880+n*80, 1320+n*80, 0.15, 0.08, 'triangle'); }
 };
 function engine(){
   if(!ac) return; const t = ac.currentTime, v = S.v, gear = (v % 18)/18;
-  o1.frequency.setTargetAtTime(45 + v*1.1 + gear*40, t, 0.08); o2.frequency.setTargetAtTime((45 + v*1.1 + gear*40)*0.5, t, 0.08);
-  engLP.frequency.setTargetAtTime(400 + v*14, t, 0.1);
-  engG.gain.setTargetAtTime(S.state==='play' ? 0.07 : S.state==='attract' ? 0.03 : 0, t, 0.2);
+  const f = 85 + v*2.4 + gear*55 + (S.gas ? 18 : 0);
+  o1.frequency.setTargetAtTime(f, t, 0.08); o2.frequency.setTargetAtTime(f*1.5, t, 0.08);
+  engLP.frequency.setTargetAtTime(900 + v*28 + (S.gas ? 600 : 0), t, 0.1);
+  engG.gain.setTargetAtTime(S.state==='play' ? (S.gas ? 0.26 : 0.18) : S.state==='attract' ? 0.08 : 0, t, 0.2);
 }
 const vib = p => { try{ navigator.vibrate && navigator.vibrate(p); }catch(e){} };
 
@@ -381,16 +394,16 @@ function respawn(c, first){
     if(!tooClose && row.size < 3){ lane = L; break; }
   }
   if(lane < 0){ c.z = base - 60; lane = order[0]; } else c.z = base;
-  c.lane = lane; c.sp = rnd(17, 30); c.passed = false; c.hit = false; c.fly = false; c.g.visible = true;
+  c.lane = lane; c.sp = rnd(17, 30); if(S.state === 'play') c.sp = Math.min(c.sp, Math.max(9, S.v*0.72)); c.passed = false; c.hit = false; c.fly = false; c.g.visible = true;
   c.g.rotation.set(0,0,0); c.g.position.set(LANES[lane], 0, c.z);
   c.g.userData.paint.color.setHex(COLORS[Math.floor(Math.random()*COLORS.length)]);
 }
 function reset(){
-  S.v = V0; S.px = 0; S.tx = 0; S.dist = 0; S.bonus = 0; S.hp = 3; S.inv = 1.0; S.combo = 0; S.comboT = 0;
+  S.v = V0; S.px = 0; S.tx = 0; S.dist = 0; S.pts = 0; S.bonus = 0; S.gas = S.brk = false; S.hp = 3; S.inv = 1.0; S.combo = 0; S.comboT = 0;
   traffic.forEach(c => respawn(c, true)); hud();
 }
 function hud(){
-  const sc = Math.floor(S.dist) + S.bonus;
+  const sc = Math.floor(S.pts) + S.bonus;
   $('score').innerHTML = '<small>점수</small>' + sc.toLocaleString();
   [...$('hp').children].forEach((e,i) => e.className = i < S.hp ? '' : 'off');
   $('speed').innerHTML = Math.round(S.v*3.6) + '<small>km/h</small>';
@@ -411,16 +424,25 @@ function crash(c){
   if(S.hp <= 0){ S.state = 'over'; setTimeout(gameOver, 1300); }
 }
 function gameOver(){
-  const sc = Math.floor(S.dist) + S.bonus, best = Math.max(S.best, sc), isNew = sc > S.best;
+  const sc = Math.floor(S.pts) + S.bonus, best = Math.max(S.best, sc), isNew = sc > S.best;
   S.best = best; localStorage.setItem(BEST_KEY, best);
   $('oScore').textContent = sc.toLocaleString() + '점';
   $('oSub').innerHTML = `달린 거리 ${(S.dist/1000).toFixed(2)} km<br>${isNew ? '새 최고 기록!' : '최고 기록 ' + best.toLocaleString() + '점'}`;
-  $('over').classList.add('on'); $('pause').style.display = 'none';
+  $('over').classList.add('on'); $('pause').style.display = 'none'; $('pedals').style.display = 'none';
 }
-function startRun(){ ['start','over','paused'].forEach(id => $(id).classList.remove('on')); reset(); S.state = 'play'; $('pause').style.display = 'block'; }
+function startRun(){ ['start','over','paused'].forEach(id => $(id).classList.remove('on')); reset(); S.state = 'play'; $('pause').style.display = 'block'; $('pedals').style.display = 'flex'; }
 
 // 조종
 canvas.addEventListener('pointerdown', e => { S.touchX = e.clientX; });
+['pointerdown','touchend','click','keydown'].forEach(ev => addEventListener(ev, () => { if(ac && ac.state !== 'running') audioStart(); }, { passive:true }));
+// 가속, 브레이크 (화면 버튼, 키보드 위아래)
+const pedal = (id, key) => { const b = $(id);
+  const on = e => { e.preventDefault(); e.stopPropagation(); S[key] = true; b.classList.add('on'); audioStart(); };
+  const off = e => { S[key] = false; b.classList.remove('on'); };
+  b.addEventListener('pointerdown', on); ['pointerup','pointercancel','pointerleave'].forEach(ev => b.addEventListener(ev, off)); b.addEventListener('contextmenu', e => e.preventDefault()); };
+pedal('gas','gas'); pedal('brk','brk');
+addEventListener('keydown', e => { if(e.key === 'ArrowUp') S.gas = true; if(e.key === 'ArrowDown') S.brk = true; if(e.key === 'ArrowLeft') S.touchX = innerWidth*0.12; if(e.key === 'ArrowRight') S.touchX = innerWidth*0.88; });
+addEventListener('keyup', e => { if(e.key === 'ArrowUp') S.gas = false; if(e.key === 'ArrowDown') S.brk = false; if(e.key === 'ArrowLeft' || e.key === 'ArrowRight') S.touchX = innerWidth/2; });
 canvas.addEventListener('pointermove', e => { if(e.buttons || e.pointerType === 'touch') S.touchX = e.clientX; });
 addEventListener('deviceorientation', e => { if(e.gamma != null) S.tilt = e.gamma; });
 $('bCtl').onclick = async () => {
@@ -434,13 +456,15 @@ $('bAgain').onclick = () => { audioStart(); startRun(); };
 $('bHome').onclick = () => { $('over').classList.remove('on'); $('start').classList.add('on'); S.state = 'attract'; S.v = 30; showBest(); };
 $('pause').onclick = () => { if(S.state==='play'){ S.state = 'paused'; $('paused').classList.add('on'); } };
 $('bResume').onclick = () => { $('paused').classList.remove('on'); S.state = 'play'; };
-$('bQuit').onclick = () => { $('paused').classList.remove('on'); $('start').classList.add('on'); $('pause').style.display = 'none'; S.state = 'attract'; S.v = 30; showBest(); };
+$('bQuit').onclick = () => { $('paused').classList.remove('on'); $('start').classList.add('on'); $('pause').style.display = 'none'; $('pedals').style.display = 'none'; S.state = 'attract'; S.v = 30; showBest(); };
 function showBest(){ $('best').textContent = S.best ? '최고 기록 ' + S.best.toLocaleString() + '점' : ''; }
 showBest();
 
 function update(dt){
   S.t += dt;
-  if(S.state === 'play'){ S.v = Math.min(VMAX, S.v + ACC*dt); S.dist += S.v*dt; }
+  if(S.state === 'play'){
+    if(S.gas) S.v = Math.min(VMAX, S.v + ACC*dt); else if(S.brk) S.v = Math.max(VMIN, S.v - BRK*dt); else if(S.v < VMIN) S.v = Math.min(VMIN, S.v + ACC*dt);
+    S.dist += S.v*dt; S.pts += S.v*dt*(S.v/V0); }
   else if(S.state === 'attract') S.v += (30 - S.v)*dt;
   else if(S.state === 'over') S.v *= Math.pow(0.25, dt);
   if(S.state === 'paused') return;
@@ -471,7 +495,7 @@ function update(dt){
     }
     c.z -= c.sp*dt; c.g.position.z = c.z; for(const w of c.g.userData.wheels) w.rotation.x -= c.sp*dt/0.34;
     if(c.z > S.pz + 16){ respawn(c); continue; }
-    if(c.z < S.pz - 260) c.z = S.pz - 200;
+    if(c.z < S.pz - 260){ respawn(c); continue; }
     const ddx = Math.abs(LANES[c.lane] - S.px), ddz = Math.abs(c.z - S.pz);
     if(S.state === 'play'){
       if(S.inv <= 0 && ddx < 1.85 && ddz < 4.15) crash(c);
@@ -510,7 +534,7 @@ function update(dt){
   rainGeo.attributes.position.needsUpdate = true;
   // 카메라
   S.shake = Math.max(0, S.shake - dt*1.6);
-  const sp = (S.v - 30)/(VMAX - 30);
+  const sp = clamp((S.v - 30)/(VMAX - 30), -0.6, 1);
   camera.fov = 60 + sp*12; camera.updateProjectionMatrix();
   const sh = S.shake*S.shake*0.6 + sp*0.015;
   camera.position.set(S.px*0.55 + rnd(-sh,sh), 3.2 + rnd(-sh,sh)*0.6, S.pz + 9.6 - sp*0.8);
