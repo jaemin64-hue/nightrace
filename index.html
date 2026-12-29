@@ -271,7 +271,7 @@ const tailMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(3.0,0.15,0.1
 const headMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(3,3,2.7), toneMapped:false });
 const detailMat = new THREE.MeshStandardMaterial({ color:0xffffff, metalness:1.0, roughness:0.35 });
 const glassMat = new THREE.MeshPhysicalMaterial({ color:0x0b0f16, metalness:0.6, roughness:0.02, clearcoat:1, clearcoatRoughness:0.0 });
-const carBase = gltf.scene; carBase.rotation.y = Math.PI; carBase.updateMatrixWorld(true);
+const carBase = gltf.scene; carBase.rotation.y = 0; carBase.updateMatrixWorld(true);
 const carBox = new THREE.Box3().setFromObject(carBase);
 const aoMat = new THREE.MeshBasicMaterial({ map:aoTex, blending:THREE.MultiplyBlending, toneMapped:false, transparent:true, premultipliedAlpha:true, depthWrite:false });
 function makeCar(color, isPlayer){
@@ -291,7 +291,7 @@ function makeCar(color, isPlayer){
   g.userData.paint = paint;
   return g;
 }
-const player = makeCar(0xd8d4cc, true); scene.add(player);
+const player = makeCar(0x8e1418, true); scene.add(player);
 const headSpot = new THREE.SpotLight(0xfff2dd, 260, 70, 0.42, 0.6, 1.6); headSpot.position.set(0, 0.8, -2.2); player.add(headSpot);
 const headTarget = new THREE.Object3D(); headTarget.position.set(0, 0, -30); player.add(headTarget); headSpot.target = headTarget;
 const beamM = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 3.5, 22, 20, 1, true).translate(0,-11,0), new THREE.MeshBasicMaterial({ map:coneTex, color:0xfff0d8, transparent:true, opacity:0.07, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide }));
