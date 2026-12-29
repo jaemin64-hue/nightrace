@@ -55,6 +55,7 @@ button.b.g{background:#ffffff1a;border:1px solid #ffffff33;box-shadow:none;font-
   <button class="b g" id="bCtl">조종: 화면 누르고 좌우로</button>
   <button class="b" id="bStart">출발</button>
   <p class="sub" id="best"></p>
+  <p class="sub" style="font-size:10px;color:#6f7f99">차 모델 Ferrari 458 Italia by vicent091036 (Sketchfab, CC BY), 도로 재질과 야경 조명 Poly Haven (CC0)</p>
 </div>
 <div id="over" class="screen">
   <h2>사고!</h2>
@@ -78,6 +79,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 const $ = id => document.getElementById(id);
 const rnd = (a,b) => a + Math.random()*(b-a);
@@ -142,28 +146,31 @@ const moon = new THREE.DirectionalLight(0x7d93c8, 0.35); moon.position.set(-10, 
 
 function tex(w,h,draw){ const c = document.createElement('canvas'); c.width=w; c.height=h; draw(c.getContext('2d'),w,h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
 
-// 환경 반사: 네온 판이 둘러싼 작은 장면을 반사 지도로 쓴다
-{
-  const env = new THREE.Scene(); env.background = new THREE.Color(0x05070d);
-  const box = (c, x, y, z, w, h) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({color:c, side:THREE.DoubleSide})); m.position.set(x,y,z); m.lookAt(0,0,0); env.add(m); };
-  box(0xff2f8a, -6, 2, -2, 3, 6); box(0x2ee6ff, 6, 3, -4, 3, 7); box(0xffb347, -4, 6, 5, 6, 2); box(0x9b5cff, 5, 1, 6, 4, 3); box(0x445577, 0, 10, 0, 14, 14); box(0xffe0b0, 0, 4, -9, 8, 2);
-  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(env, 0.04).texture; pm.dispose();
-}
+// ---- 실사 자원 불러오기 (차 모델, 아스팔트 재질, 야경 조명, 건물 외벽 사진) ----
+const draco = new DRACOLoader(); draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+const gltfL = new GLTFLoader(); gltfL.setDRACOLoader(draco);
+const texL = new THREE.TextureLoader();
+let loaded = 0; const TOTAL = 13;
+const track = p => p.then(v => { loaded++; $('load').textContent = '불러오는 중... ' + Math.round(loaded/TOTAL*100) + '%'; return v; });
+const ltex = (u, srgb=true) => track(new Promise((ok, no) => texL.load(u, x => { if(srgb) x.colorSpace = THREE.SRGBColorSpace; x.anisotropy = 8; ok(x); }, undefined, no)));
+const [gltf, aoTex, aDiff, aNor, aRough, fA, fAe, fB, fBe, fC, fCe, hdr] = await Promise.all([
+  track(gltfL.loadAsync('ferrari.glb')), ltex('ferrari_ao.png'), ltex('asphalt_diff.jpg'), ltex('asphalt_nor.jpg', false), ltex('asphalt_rough.jpg', false),
+  ltex('facade_a.jpg'), ltex('facade_a_em.jpg'), ltex('facade_b.jpg'), ltex('facade_b_em.jpg'), ltex('facade_c.jpg'), ltex('facade_c_em.jpg'),
+  track(new RGBELoader().loadAsync('night.hdr'))
+]);
+loaded = TOTAL - 1; track(Promise.resolve());
+{ hdr.mapping = THREE.EquirectangularReflectionMapping; const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(hdr).texture; pm.dispose(); scene.environmentIntensity = 0.75; }
 
-// ---- 도로 (젖은 아스팔트, PBR) ----
-const roadTex = tex(512,1024,(x,w,h)=>{
-  x.fillStyle = '#16191f'; x.fillRect(0,0,w,h);
-  const id = x.getImageData(0,0,w,h); for(let i=0;i<id.data.length;i+=4){ const n = (Math.random()-.5)*18; id.data[i]+=n; id.data[i+1]+=n; id.data[i+2]+=n; } x.putImageData(id,0,0);
-  for(let i=0;i<40;i++){ x.fillStyle = `rgba(0,0,0,${rnd(.1,.3)})`; x.beginPath(); x.ellipse(rnd(0,w), rnd(0,h), rnd(10,60), rnd(20,120), 0, 0, 7); x.fill(); }
-  x.fillStyle = '#d8d8d0'; x.fillRect(8,0,10,h); x.fillRect(w-18,0,10,h);
-  for(const u of [.25,.5,.75]) for(let y=0;y<h;y+=256) x.fillRect(u*w-5, y, 10, 150);
-});
-roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping;
-const roadBump = tex(256,256,(x,w,h)=>{ const id = x.createImageData(w,h); for(let i=0;i<w*h;i++){ const v = 128 + (Math.random()-.5)*90; id.data[i*4]=id.data[i*4+1]=id.data[i*4+2]=v; id.data[i*4+3]=255; } x.putImageData(id,0,0); });
-roadBump.wrapS = roadBump.wrapT = THREE.RepeatWrapping; roadBump.repeat.set(6, 120);
+// ---- 도로: 실제 아스팔트 사진 재질 (색, 요철, 거칠기 지도) + 차선 ----
 const ROADL = 320;
-const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD*2, ROADL), new THREE.MeshPhysicalMaterial({ map:roadTex, bumpMap:roadBump, bumpScale:0.6, roughness:0.32, metalness:0.0, clearcoat:0.6, clearcoatRoughness:0.25 }));
-road.rotation.x = -Math.PI/2; roadTex.repeat.set(1, ROADL/24); scene.add(road);
+[aDiff, aNor, aRough].forEach(x => { x.wrapS = x.wrapT = THREE.RepeatWrapping; x.repeat.set(ROAD*2/5, ROADL/5); });
+const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD*2, ROADL), new THREE.MeshStandardMaterial({ map:aDiff, normalMap:aNor, normalScale:new THREE.Vector2(0.9,0.9), roughnessMap:aRough, roughness:0.62, metalness:0, color:0x5a5e68 }));
+road.rotation.x = -Math.PI/2; scene.add(road);
+const lineTex = tex(512,1024,(x,w,h)=>{ x.clearRect(0,0,w,h); x.fillStyle = 'rgba(225,225,215,.92)'; x.fillRect(8,0,10,h); x.fillRect(w-18,0,10,h); for(const u of [.25,.5,.75]) for(let y=0;y<h;y+=256) x.fillRect(u*w-5, y, 10, 150);
+  const id = x.getImageData(0,0,w,h); for(let i=3;i<id.data.length;i+=4) if(id.data[i] > 0) id.data[i] = Math.max(0, id.data[i] - Math.random()*90); x.putImageData(id,0,0); });
+lineTex.wrapS = lineTex.wrapT = THREE.RepeatWrapping; lineTex.repeat.set(1, ROADL/24);
+const lines = new THREE.Mesh(new THREE.PlaneGeometry(ROAD*2, ROADL), new THREE.MeshStandardMaterial({ map:lineTex, transparent:true, roughness:0.45, depthWrite:false }));
+lines.rotation.x = -Math.PI/2; lines.position.y = 0.012; scene.add(lines);
 const walkTex = tex(256,256,(x,w,h)=>{ x.fillStyle='#22252c'; x.fillRect(0,0,w,h); x.strokeStyle='#15171c'; x.lineWidth=4; for(let i=0;i<=w;i+=64){ x.beginPath(); x.moveTo(i,0); x.lineTo(i,h); x.stroke(); x.beginPath(); x.moveTo(0,i); x.lineTo(w,i); x.stroke(); } });
 walkTex.wrapS = walkTex.wrapT = THREE.RepeatWrapping; walkTex.repeat.set(1, ROADL/4);
 const walks = [-1,1].map(s => { const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, ROADL), new THREE.MeshStandardMaterial({ map:walkTex, roughness:0.45 })); m.rotation.x = -Math.PI/2; m.position.set(s*(ROAD+1.7), 0.18, 0); scene.add(m); return m; });
@@ -198,33 +205,22 @@ const dprR = Math.min(1.5, window.devicePixelRatio||1);
 const refl = new Reflector(new THREE.PlaneGeometry(ROAD*2, 220), { shader:REF, color:0xc8ccd8, textureWidth:Math.round(innerWidth*dprR*0.55), textureHeight:Math.round(innerHeight*dprR*0.55), multisample:0 });
 refl.material.transparent = true; refl.material.depthWrite = false; refl.rotation.x = -Math.PI/2; scene.add(refl);
 
-// ---- 건물 (Procedural instancing: 같은 건물 몇 종을 복사해서 거리 전체를 만든다) ----
-const WIN_WARM = ['#ffcf8a','#ffe3b5','#ffb35c'], WIN_COOL = ['#a8d8ff','#d6ecff','#ffc6ec'];
-function facade(cols, rows){
-  const cw = 32, rh = 40, w = cols*cw, h = rows*rh;
-  const lit = []; for(let r=0;r<rows;r++){ lit.push([]); const floorOn = Math.random()<0.75; for(let c=0;c<cols;c++) lit[r].push(floorOn && Math.random()<0.42 ? (Math.random()<0.65 ? WIN_WARM : WIN_COOL)[Math.floor(Math.random()*3)] : null); }
-  const tone = 20 + Math.floor(Math.random()*14);
-  const map = tex(w,h,(x)=>{ x.fillStyle = `rgb(${tone},${tone+3},${tone+9})`; x.fillRect(0,0,w,h);
-    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){ x.fillStyle = lit[r][c] || '#2c3442'; x.fillRect(c*cw+6, r*rh+8, cw-12, rh-16); }
-    x.fillStyle = 'rgba(0,0,0,.35)'; for(let r=0;r<rows;r+=1) x.fillRect(0, r*rh, w, 3); });
-  const em = tex(w,h,(x)=>{ x.fillStyle='#000'; x.fillRect(0,0,w,h);
-    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++) if(lit[r][c]){ x.fillStyle = lit[r][c]; x.globalAlpha = rnd(.55,1); x.fillRect(c*cw+6, r*rh+8, cw-12, rh-16); }
-    x.globalAlpha = 1; });
-  return new THREE.MeshStandardMaterial({ map, emissiveMap:em, emissive:0xffffff, emissiveIntensity:1.7, roughness:0.75, metalness:0.15 });
-}
-const BT = [ {h:42, rows:28}, {h:27, rows:18}, {h:15, rows:10} ];
-const BW = 10, BD = 9, SLOT = LEN/24;
-const bTypes = BT.map(b => { const m = new THREE.InstancedMesh(new THREE.BoxGeometry(BD, b.h, BW), facade(8, b.rows), 16); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; scene.add(m); return { ...b, mesh:m, n:0 }; });
-const buildings = [];
-for(let side of [-1,1]) for(let i=0;i<24;i++){ const t = bTypes[(i + (side>0?1:0)) % 3]; buildings.push({ side, z:-i*SLOT + 20, t, idx:t.n++, sy:1, sw:1 }); }
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
+// ---- 건물 (Procedural instancing): 실사 외벽 3종을 복사해서 거리 전체를 만든다 ----
+const BD = 9;
+const bTypes = [ {map:fA, em:fAe, w:10, h:10*2048/671}, {map:fB, em:fBe, w:10, h:10*2048/768}, {map:fC, em:fCe, w:15, h:10} ].map(b => {
+  const mat = new THREE.MeshStandardMaterial({ map:b.map, emissiveMap:b.em, emissive:0xffffff, emissiveIntensity:1.35, roughness:0.55, metalness:0.25 });
+  const m = new THREE.InstancedMesh(new THREE.BoxGeometry(BD, b.h, b.w), mat, 40); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; scene.add(m);
+  return { ...b, mesh:m, n:0 };
+});
+const buildings = [], frontier = { '-1':34, '1':34 };
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1,1,1), _p = new THREE.Vector3();
 function setBuilding(b){
-  b.sy = rnd(0.8,1.3); b.sw = rnd(0.88,1.0); const h = b.t.h*b.sy;
-  _p.set(b.side*(ROAD + 3.4 + BD/2 + rnd(0,0.6)), h/2, b.z); _s.set(1, b.sy, b.sw); _m.compose(_p, _q, _s);
-  b.t.mesh.setMatrixAt(b.idx, _m); b.t.mesh.setColorAt(b.idx, new THREE.Color().setHSL(rnd(0.55,0.68), rnd(0,0.2), rnd(0.75,1)));
+  _p.set(b.side*(ROAD + 3.4 + BD/2), b.t.h/2 - 0.2, b.z); _m.compose(_p, _q, _s);
+  b.t.mesh.setMatrixAt(b.idx, _m); b.t.mesh.setColorAt(b.idx, new THREE.Color().setHSL(rnd(0.55,0.65), rnd(0,0.12), rnd(0.8,1)));
   b.t.mesh.instanceMatrix.needsUpdate = true; if(b.t.mesh.instanceColor) b.t.mesh.instanceColor.needsUpdate = true;
 }
-buildings.forEach(setBuilding);
+function placeNext(b){ const f = frontier[b.side]; b.z = f - 0.8 - b.t.w/2; frontier[b.side] = b.z - b.t.w/2; setBuilding(b); }
+for(const side of [-1,1]) for(let i=0;i<19;i++){ const tp = bTypes[Math.floor(Math.random()*3)]; const b = { side, t:tp, idx:tp.n++, z:0 }; tp.mesh.count = tp.n; buildings.push(b); placeNext(b); }
 
 // ---- 네온 간판 (Emissive) ----
 const SIGNS = [['약국','#3dff8e'],['노래방','#ff3dc8'],['편의점','#2ee6ff'],['치킨','#ffb52e'],['호텔','#ff4f6d'],['PC방','#7b8bff'],['분식','#ffe14a'],['카페','#ff8ad8'],['해장국','#ff6a3d'],['당구장','#4dffd2'],['24시','#2ee6ff'],['세탁','#a6ff4d']];
@@ -270,40 +266,32 @@ const hazeTex = tex(8,256,(x,w,h)=>{ const g = x.createLinearGradient(0,0,0,h); 
 const haze = new THREE.Mesh(new THREE.PlaneGeometry(260, 70), new THREE.MeshBasicMaterial({ map:hazeTex, transparent:true, fog:false, depthWrite:false, blending:THREE.AdditiveBlending }));
 scene.add(haze);
 
-// ---- 차 만들기 ----
-const plateTex = tex(128,40,(x,w,h)=>{ x.fillStyle='#f2f2ea'; x.fillRect(0,0,w,h); x.fillStyle='#111'; x.font='900 24px sans-serif'; x.textAlign='center'; x.textBaseline='middle'; x.fillText('26러 1227', w/2, h/2+1); });
-const glassMat = new THREE.MeshPhysicalMaterial({ color:0x05080e, roughness:0.05, metalness:0.3, clearcoat:1, clearcoatRoughness:0.02 });
-const tireMat = new THREE.MeshStandardMaterial({ color:0x0b0b0d, roughness:0.85 });
-const tailMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(2.6,0.18,0.15), toneMapped:false });
-const tailDim = new THREE.MeshBasicMaterial({ color:new THREE.Color(0.9,0.05,0.05), toneMapped:false });
-const headMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(3,3,2.6), toneMapped:false });
-const cyanMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(0.15,0.9,1.0), toneMapped:false });
-const blobTex = tex(64,64,(x,w,h)=>{ const g = x.createRadialGradient(32,32,0,32,32,32); g.addColorStop(0,'rgba(0,0,0,.85)'); g.addColorStop(1,'rgba(0,0,0,0)'); x.fillStyle=g; x.fillRect(0,0,w,h); });
-const blobMat = new THREE.MeshBasicMaterial({ map:blobTex, transparent:true, depthWrite:false });
-function makeCar(color, player){
-  const g = new THREE.Group();
-  const paint = new THREE.MeshPhysicalMaterial({ color, roughness:0.32, metalness:0.55, clearcoat:1, clearcoatRoughness:0.04 });
-  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x,y,z); g.add(m); return m; };
-  add(new THREE.BoxGeometry(1.95, 0.55, 4.3), paint, 0, 0.58, 0);
-  add(new THREE.BoxGeometry(1.9, 0.18, 1.5), paint, 0, 0.92, -1.25).rotation.x = 0.08;
-  add(new THREE.BoxGeometry(1.6, 0.5, 2.0), glassMat, 0, 1.1, 0.35);
-  add(new THREE.BoxGeometry(1.62, 0.08, 1.7), paint, 0, 1.38, 0.4);
-  add(new THREE.BoxGeometry(1.95, 0.08, 0.45), paint, 0, 1.12, 2.0);
-  add(new THREE.BoxGeometry(0.08, 0.28, 0.25), paint, -0.7, 0.95, 2.0); add(new THREE.BoxGeometry(0.08, 0.28, 0.25), paint, 0.7, 0.95, 2.0);
-  add(new THREE.BoxGeometry(1.7, 0.06, 0.04), tailDim, 0, 0.74, 2.16);
-  for(const sx of [-0.62, 0.62]){ add(new THREE.BoxGeometry(0.42, 0.15, 0.05), tailMat, sx, 0.74, 2.17); add(new THREE.BoxGeometry(0.42, 0.12, 0.05), headMat, sx, 0.68, -2.16); }
-  add(new THREE.PlaneGeometry(0.62, 0.19), new THREE.MeshBasicMaterial({ map:plateTex }), 0, 0.5, 2.161);
-  for(const [sx, sz] of [[-0.9,-1.4],[0.9,-1.4],[-0.9,1.4],[0.9,1.4]]){ const w = add(new THREE.CylinderGeometry(0.37,0.37,0.3,16), tireMat, sx, 0.37, sz); w.rotation.z = Math.PI/2; }
-  if(player) for(const sx of [-0.28, 0.28]){ const r = add(new THREE.TorusGeometry(0.11, 0.035, 8, 20), cyanMat, sx, 0.3, 2.18); }
-  const blob = add(new THREE.PlaneGeometry(2.6, 5.2), blobMat, 0, 0.02, 0); blob.rotation.x = -Math.PI/2;
+// ---- 차: 실사 3D 모델 (페라리 458) ----
+const tailMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(3.0,0.15,0.12), toneMapped:false });
+const headMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(3,3,2.7), toneMapped:false });
+const detailMat = new THREE.MeshStandardMaterial({ color:0xffffff, metalness:1.0, roughness:0.35 });
+const glassMat = new THREE.MeshPhysicalMaterial({ color:0x0b0f16, metalness:0.6, roughness:0.02, clearcoat:1, clearcoatRoughness:0.0 });
+const carBase = gltf.scene; carBase.rotation.y = Math.PI; carBase.updateMatrixWorld(true);
+const carBox = new THREE.Box3().setFromObject(carBase);
+const aoMat = new THREE.MeshBasicMaterial({ map:aoTex, blending:THREE.MultiplyBlending, toneMapped:false, transparent:true, premultipliedAlpha:true, depthWrite:false });
+function makeCar(color, isPlayer){
+  const g = new THREE.Group(); const m = carBase.clone(true); g.add(m);
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness:0.85, roughness:0.42, clearcoat:1, clearcoatRoughness:0.03 });
+  m.traverse(o => { if(o.isMesh){ o.castShadow = false; } });
+  const body = m.getObjectByName('body'); if(body) body.material = paint;
+  ['rim_fl','rim_fr','rim_rr','rim_rl','trim'].forEach(n => { const o = m.getObjectByName(n); if(o) o.material = detailMat; });
+  const gl = m.getObjectByName('glass'); if(gl) gl.material = glassMat;
+  g.userData.wheels = ['wheel_fl','wheel_fr','wheel_rl','wheel_rr'].map(n => m.getObjectByName(n)).filter(Boolean);
+  const zr = carBox.max.z, zf = carBox.min.z, hw = (carBox.max.x - carBox.min.x)/2;
+  for(const sx of [-1, 1]){
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.07, 0.05), tailMat); tl.position.set(sx*(hw-0.32), 0.86, zr-0.22); g.add(tl);
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.05), headMat); hl.position.set(sx*(hw-0.35), 0.66, zf+0.35); g.add(hl);
+  }
+  const ao = new THREE.Mesh(new THREE.PlaneGeometry(0.655*4, 1.3*4), aoMat); ao.rotation.x = -Math.PI/2; ao.position.y = 0.025; ao.renderOrder = 2; g.add(ao);
   g.userData.paint = paint;
   return g;
 }
-const player = makeCar(0xe8e2d6, true); scene.add(player);
-{ // 줄무늬
-  const stripe = new THREE.MeshPhysicalMaterial({ color:0xd9481e, roughness:0.3, clearcoat:1 });
-  for(const sx of [-0.25, 0.25]){ const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.02, 4.32), stripe); m.position.set(sx, 0.865, 0); player.add(m); }
-}
+const player = makeCar(0xd8d4cc, true); scene.add(player);
 const headSpot = new THREE.SpotLight(0xfff2dd, 260, 70, 0.42, 0.6, 1.6); headSpot.position.set(0, 0.8, -2.2); player.add(headSpot);
 const headTarget = new THREE.Object3D(); headTarget.position.set(0, 0, -30); player.add(headTarget); headSpot.target = headTarget;
 const beamM = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 3.5, 22, 20, 1, true).translate(0,-11,0), new THREE.MeshBasicMaterial({ map:coneTex, color:0xfff0d8, transparent:true, opacity:0.07, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide }));
@@ -470,6 +458,7 @@ function update(dt){
   S.px = clamp(S.px + lat*dt, -5.8, 5.8);
   S.roll += (clamp(-lat*0.012, -0.12, 0.12) - S.roll)*Math.min(1, dt*8);
   player.position.set(S.px, 0, S.pz); player.rotation.set(0, clamp(-lat*0.012,-0.15,0.15), S.roll);
+  for(const w of player.userData.wheels) w.rotation.x -= S.v*dt/0.34;
   S.inv = Math.max(0, S.inv - dt);
   player.visible = S.state !== 'play' || S.inv <= 0 || Math.floor(S.inv*12)%2 === 0;
   if(S.comboT > 0){ S.comboT -= dt; if(S.comboT <= 0) S.combo = 0; }
@@ -481,7 +470,7 @@ function update(dt){
       if(c.g.position.z > S.pz + 16) respawn(c);
       continue;
     }
-    c.z -= c.sp*dt; c.g.position.z = c.z;
+    c.z -= c.sp*dt; c.g.position.z = c.z; for(const w of c.g.userData.wheels) w.rotation.x -= c.sp*dt/0.34;
     if(c.z > S.pz + 16){ respawn(c); continue; }
     if(c.z < S.pz - 260) c.z = S.pz - 200;
     const ddx = Math.abs(LANES[c.lane] - S.px), ddz = Math.abs(c.z - S.pz);
@@ -495,11 +484,11 @@ function update(dt){
   }
   // 거리 재배치
   let bdirty = false;
-  for(const b of buildings) if(b.z > S.pz + 30){ b.z -= LEN; setBuilding(b); bdirty = true; }
+  for(const b of buildings) if(b.z - b.t.w/2 > S.pz + 30){ placeNext(b); bdirty = true; }
   for(const s of signs) if(s.z > S.pz + 30){ s.z -= LEN; setSign(s); }
   let ldirty = false; for(const l of lamps) if(l.z > S.pz + 30){ l.z -= LEN; ldirty = true; }
   if(ldirty) setLamps();
-  const rz = S.pz - ROADL/2 + 40; road.position.z = rz; roadTex.offset.y = -rz/24; roadBump.offset.y = -rz/(ROADL/120);
+  const rz = S.pz - ROADL/2 + 40; road.position.z = rz; lines.position.z = rz; for(const x of [aDiff, aNor, aRough]) x.offset.y = -rz/5; lineTex.offset.y = -rz/24;
   walks.forEach(w => w.position.z = rz); walkTex.offset.y = -rz/4; curbs.forEach(c => c.position.z = rz);
   refl.position.set(0, 0.02, S.pz - 80); refl.material.uniforms.uZ.value = S.pz - 80; refl.material.uniforms.uT.value = S.t;
   haze.position.set(0, 22, S.pz - 230);
