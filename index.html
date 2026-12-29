@@ -214,7 +214,7 @@ function facade(cols, rows){
 }
 const BT = [ {h:42, rows:28}, {h:27, rows:18}, {h:15, rows:10} ];
 const BW = 10, BD = 9, SLOT = LEN/24;
-const bTypes = BT.map(b => { const m = new THREE.InstancedMesh(new THREE.BoxGeometry(BD, b.h, BW), facade(8, b.rows), 16); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); return { ...b, mesh:m, n:0 }; });
+const bTypes = BT.map(b => { const m = new THREE.InstancedMesh(new THREE.BoxGeometry(BD, b.h, BW), facade(8, b.rows), 16); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; scene.add(m); return { ...b, mesh:m, n:0 }; });
 const buildings = [];
 for(let side of [-1,1]) for(let i=0;i<24;i++){ const t = bTypes[(i + (side>0?1:0)) % 3]; buildings.push({ side, z:-i*SLOT + 20, t, idx:t.n++, sy:1, sw:1 }); }
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
@@ -274,10 +274,10 @@ scene.add(haze);
 const plateTex = tex(128,40,(x,w,h)=>{ x.fillStyle='#f2f2ea'; x.fillRect(0,0,w,h); x.fillStyle='#111'; x.font='900 24px sans-serif'; x.textAlign='center'; x.textBaseline='middle'; x.fillText('26러 1227', w/2, h/2+1); });
 const glassMat = new THREE.MeshPhysicalMaterial({ color:0x05080e, roughness:0.05, metalness:0.3, clearcoat:1, clearcoatRoughness:0.02 });
 const tireMat = new THREE.MeshStandardMaterial({ color:0x0b0b0d, roughness:0.85 });
-const tailMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(4,0.25,0.2), toneMapped:false });
+const tailMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(2.6,0.18,0.15), toneMapped:false });
 const tailDim = new THREE.MeshBasicMaterial({ color:new THREE.Color(0.9,0.05,0.05), toneMapped:false });
 const headMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(3,3,2.6), toneMapped:false });
-const cyanMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(0.6,3.2,3.4), toneMapped:false });
+const cyanMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(0.3,1.7,1.8), toneMapped:false });
 const blobTex = tex(64,64,(x,w,h)=>{ const g = x.createRadialGradient(32,32,0,32,32,32); g.addColorStop(0,'rgba(0,0,0,.85)'); g.addColorStop(1,'rgba(0,0,0,0)'); x.fillStyle=g; x.fillRect(0,0,w,h); });
 const blobMat = new THREE.MeshBasicMaterial({ map:blobTex, transparent:true, depthWrite:false });
 function makeCar(color, player){
@@ -331,7 +331,7 @@ class Parts{
     const at = this.pts.geometry.attributes; at.position.needsUpdate = at.aA.needsUpdate = at.aS.needsUpdate = true;
   }
 }
-const spray = new Parts(260, new THREE.Color(0.2,0.23,0.28), -0.5);
+const spray = new Parts(260, new THREE.Color(0.09,0.1,0.13), -0.5);
 const sparks = new Parts(160, new THREE.Color(2.2,1.1,0.3), 14);
 const RN = 1400, rainPos = new Float32Array(RN*6), rainRel = new Float32Array(RN*3);
 for(let i=0;i<RN;i++){ rainRel[i*3]=rnd(-16,16); rainRel[i*3+1]=rnd(0,18); rainRel[i*3+2]=rnd(-70,6); }
@@ -506,7 +506,7 @@ function update(dt){
   neonA.position.set(S.px - 7, 4, S.pz - 5); neonB.position.set(S.px + 7, 4.5, S.pz - 11);
   neonA.intensity = 26 + Math.sin(S.t*3.1)*8; neonB.intensity = 26 + Math.sin(S.t*2.3+1)*8;
   // 물보라
-  if(S.v > 8) for(let i=0;i<2;i++) for(const sx of [-0.85, 0.85]) spray.emit(S.px+sx+rnd(-.2,.2), 0.15, S.pz+1.7, rnd(-.8,.8), rnd(.8,2.2), S.v*0.08+rnd(0,2), rnd(.35,.6), 0.5);
+  if(S.v > 8) for(let i=0;i<2;i++) for(const sx of [-0.85, 0.85]) spray.emit(S.px+sx+rnd(-.2,.2), 0.15, S.pz+1.7, rnd(-.8,.8), rnd(.8,2.2), S.v*0.08+rnd(0,2), rnd(.35,.6), 0.4);
   spray.update(dt, 2.4); sparks.update(dt);
   // 비
   const fall = 26, k = 0.018;
@@ -525,8 +525,8 @@ function update(dt){
   const sp = (S.v - 30)/(VMAX - 30);
   camera.fov = 60 + sp*12; camera.updateProjectionMatrix();
   const sh = S.shake*S.shake*0.6 + sp*0.015;
-  camera.position.set(S.px*0.55 + rnd(-sh,sh), 2.5 + rnd(-sh,sh)*0.6, S.pz + 6.6 - sp*0.6);
-  camera.lookAt(S.px*0.75, 1.25, S.pz - 12);
+  camera.position.set(S.px*0.55 + rnd(-sh,sh), 3.2 + rnd(-sh,sh)*0.6, S.pz + 9.6 - sp*0.8);
+  camera.lookAt(S.px*0.75, 1.1, S.pz - 14);
   camera.rotation.z += S.roll*0.25;
   grade.uniforms.uHit.value = Math.max(0, grade.uniforms.uHit.value - dt*2);
   if(S.state === 'play' || S.state === 'over') hud();
