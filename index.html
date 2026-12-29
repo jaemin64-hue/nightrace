@@ -277,7 +277,7 @@ const tireMat = new THREE.MeshStandardMaterial({ color:0x0b0b0d, roughness:0.85 
 const tailMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(2.6,0.18,0.15), toneMapped:false });
 const tailDim = new THREE.MeshBasicMaterial({ color:new THREE.Color(0.9,0.05,0.05), toneMapped:false });
 const headMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(3,3,2.6), toneMapped:false });
-const cyanMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(0.3,1.7,1.8), toneMapped:false });
+const cyanMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(0.15,0.9,1.0), toneMapped:false });
 const blobTex = tex(64,64,(x,w,h)=>{ const g = x.createRadialGradient(32,32,0,32,32,32); g.addColorStop(0,'rgba(0,0,0,.85)'); g.addColorStop(1,'rgba(0,0,0,0)'); x.fillStyle=g; x.fillRect(0,0,w,h); });
 const blobMat = new THREE.MeshBasicMaterial({ map:blobTex, transparent:true, depthWrite:false });
 function makeCar(color, player){
@@ -372,7 +372,7 @@ function resize(){
 }
 addEventListener('resize', resize); resize();
 // 반사 화면에는 비, 빛 기둥, 안개 판을 빼서 가볍게
-{ const ob = refl.onBeforeRender; refl.onBeforeRender = function(r, s, c, ...rest){ rain.visible = coneI.visible = haze.visible = beamM.visible = false; ob.call(this, r, s, c, ...rest); rain.visible = coneI.visible = haze.visible = beamM.visible = true; }; }
+{ const ob = refl.onBeforeRender; refl.onBeforeRender = function(r, s, c, ...rest){ const pv = player.visible; player.visible = false; rain.visible = coneI.visible = haze.visible = beamM.visible = false; ob.call(this, r, s, c, ...rest); rain.visible = coneI.visible = haze.visible = beamM.visible = true; player.visible = pv; }; }
 
 // 폰이 버거우면 무거운 효과부터 끈다
 const Q = { level:2, t0:0, n:0, fps:0, lock:new URLSearchParams(location.search).has('hq') };
